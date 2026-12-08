@@ -27,8 +27,12 @@ jobs:
         id: version-check
         if: github.event_name == 'push'
         run: |
-          PUBLISHED=$(npm view "$(jq -r .name package.json)" version 2>/dev/null || echo "0.0.0")
+          PUBLISHED=$(npm view "$(jq -r .name package.json)" version)
           CURRENT=$(jq -r .version package.json)
+          if [ -z "$PUBLISHED" ] || [ -z "$CURRENT" ] || [ "$CURRENT" = "null" ]; then
+            echo "Could not determine published and current versions." >&2
+            exit 1
+          fi
           if [ "$PUBLISHED" = "$CURRENT" ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "Version $CURRENT already published — skipping."
