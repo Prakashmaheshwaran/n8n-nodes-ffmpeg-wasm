@@ -1,59 +1,62 @@
-name: Publish to npm with Provenance
-
+name: Publish to npm with provenance
 on:
-  push:
-    branches: [main, master]
-    paths:
-      - 'package.json'
   workflow_dispatch:
+    inputs:
+      commit:
+        description: Reviewed full main commit SHA
+        required: true
+        type: string
+      version:
+        description: Reviewed package version (without v)
+        required: true
+        type: string
+
+concurrency: npm-publish
+permissions:
+  contents: read
+  id-token: write
 
 jobs:
   publish:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
+    if: github.ref == 'refs/heads/main' && github.sha == inputs.commit
+    runs-on: ubuntu-24.04
+    env:
+      PACKAGE: n8n-nodes-ffmpeg-wasm
+      VERSION: ${{ inputs.version }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          node-version: 20
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.23.0'
           registry-url: https://registry.npmjs.org
-
-      - name: Check if version changed
-        id: version-check
-        if: github.event_name == 'push'
+      - name: Verify package identity and fresh stable version
         run: |
-          if ! PUBLISHED=$(npm view "$(jq -r .name package.json)" version); then
-            echo "::error::Could not determine the published package version; refusing to publish."
-            exit 1
-          fi
-          CURRENT=$(jq -r .version package.json)
-          if [ -z "$PUBLISHED" ] || [ -z "$CURRENT" ] || [ "$CURRENT" = "null" ]; then
-            echo "Could not determine published and current versions." >&2
-            exit 1
-          fi
-          if [ "$PUBLISHED" = "$CURRENT" ]; then
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "Version $CURRENT already published — skipping."
-          else
-            echo "skip=false" >> "$GITHUB_OUTPUT"
-            echo "Publishing $CURRENT (npm has $PUBLISHED)."
-          fi
-
-      - name: Install dependencies
-        if: steps.version-check.outputs.skip != 'true'
-        run: npm ci
-
-      - name: Build
-        if: steps.version-check.outputs.skip != 'true'
-        run: npm run build --if-present
-
-      - name: Publish with provenance
-        if: steps.version-check.outputs.skip != 'true'
-        run: npm publish --provenance --access public
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(jq -r .name package.json)" = "$PACKAGE"
+          test "$(jq -r .version package.json)" = "$VERSION"
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          curl -fsS "https://registry.npmjs.org/$PACKAGE" -o "$RUNNER_TEMP/registry.json"
+          jq -e --arg name "$PACKAGE" --arg version "$VERSION" '
+            .name == $name and (.versions | type == "object" and (has($version) | not))
+          ' "$RUNNER_TEMP/registry.json"
+          latest=$(jq -er '."dist-tags".latest | select(type == "string")' "$RUNNER_TEMP/registry.json")
+          [[ "$latest" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(printf '%s\n' "$VERSION" "$latest" | sort -V | tail -1)" = "$VERSION"
+          test "$latest" != "$VERSION"
+      - name: Build and pack
+        run: |
+          npm ci --ignore-scripts
+          npm run lint
+          npm run build
+          npm test -- --runInBand && node test/runtime.cjs
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP"
+      - name: Publish reviewed tarball
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          npm publish "$RUNNER_TEMP"/*.tgz --access public --provenance
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
