@@ -1,0 +1,235 @@
+{
+  "id": "FFmpegMediaAssets",
+  "name": "Video upload to media downloads",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "media-downloads",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "92d7eb89-ec52-4fa7-acb6-acd474b7d9b5",
+      "name": "Upload video",
+      "webhookId": "d457461b-3b9a-44e4-809f-2b7bb23f0df2"
+    },
+    {
+      "parameters": {
+        "binaryPropertyName": "video",
+        "outputBinaryPropertyName": "thumbnail",
+        "operation": "thumbnail",
+        "timestamp": "00:00:00",
+        "thumbnailWidth": 160,
+        "thumbnailHeight": -1
+      },
+      "type": "n8n-nodes-ffmpeg-wasm.ffmpegWasm",
+      "typeVersion": 1,
+      "position": [
+        250,
+        -200
+      ],
+      "id": "21e22e4f-f76c-4002-ab35-06526ec43a88",
+      "name": "Make thumbnail"
+    },
+    {
+      "parameters": {
+        "binaryPropertyName": "video",
+        "outputBinaryPropertyName": "audio",
+        "operation": "extractAudio",
+        "audioFormat": "mp3",
+        "audioQuality": "96k"
+      },
+      "type": "n8n-nodes-ffmpeg-wasm.ffmpegWasm",
+      "typeVersion": 1,
+      "position": [
+        250,
+        0
+      ],
+      "id": "ec3ffe39-d30e-42ca-9f3b-c0bc171c8b56",
+      "name": "Extract audio"
+    },
+    {
+      "parameters": {
+        "binaryPropertyName": "video",
+        "outputBinaryPropertyName": "clip",
+        "operation": "custom",
+        "outputExtension": "mp4",
+        "ffmpegArgs": "-i input -t 2 -vf scale=160:-2 -c:v libx264 -crf 30 -preset veryfast -c:a aac -b:a 48k -y output"
+      },
+      "type": "n8n-nodes-ffmpeg-wasm.ffmpegWasm",
+      "typeVersion": 1,
+      "position": [
+        250,
+        200
+      ],
+      "id": "a4cc6344-dcbf-49be-b387-43477fe164fc",
+      "name": "Compress preview"
+    },
+    {
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 3
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        530,
+        0
+      ],
+      "id": "6fc8d928-9b81-40fa-b859-f2e72adc66c1",
+      "name": "Collect outputs"
+    },
+    {
+      "parameters": {
+        "jsCode": "const binary = {};\nconst names = { thumbnail: 'thumbnail.jpg', audio: 'audio.mp3', clip: 'clip.mp4' };\nfor (const item of $input.all()) {\n  for (const [field, file] of Object.entries(item.binary)) {\n    binary[field] = { ...file, fileName: names[field] };\n  }\n}\nreturn [{ json: {}, binary }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        750,
+        0
+      ],
+      "id": "8461309d-c502-4985-a7df-5478db857e79",
+      "name": "Name files"
+    },
+    {
+      "parameters": {
+        "operation": "compress",
+        "binaryPropertyName": "thumbnail,audio,clip",
+        "outputFormat": "zip",
+        "fileName": "media.zip",
+        "binaryPropertyOutput": "data"
+      },
+      "type": "n8n-nodes-base.compression",
+      "typeVersion": 1.1,
+      "position": [
+        970,
+        0
+      ],
+      "id": "a3ba98e4-e8c4-42d1-b444-85ab32f7b363",
+      "name": "Zip media"
+    },
+    {
+      "parameters": {
+        "respondWith": "binary",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Disposition",
+                "value": "attachment; filename=\"media.zip\""
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1190,
+        0
+      ],
+      "id": "29cdc8a7-518b-4422-a9c6-4ccd3e4fe652",
+      "name": "Download ZIP"
+    }
+  ],
+  "connections": {
+    "Upload video": {
+      "main": [
+        [
+          {
+            "node": "Make thumbnail",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Extract audio",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Compress preview",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Make thumbnail": {
+      "main": [
+        [
+          {
+            "node": "Collect outputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract audio": {
+      "main": [
+        [
+          {
+            "node": "Collect outputs",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Compress preview": {
+      "main": [
+        [
+          {
+            "node": "Collect outputs",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Collect outputs": {
+      "main": [
+        [
+          {
+            "node": "Name files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Name files": {
+      "main": [
+        [
+          {
+            "node": "Zip media",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zip media": {
+      "main": [
+        [
+          {
+            "node": "Download ZIP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

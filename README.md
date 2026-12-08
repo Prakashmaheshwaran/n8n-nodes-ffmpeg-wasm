@@ -18,16 +18,52 @@
 - **Memory efficient** - Virtual filesystem with automatic cleanup
 - **Custom FFmpeg WASM URLs** via optional credentials
 
-## Installation
+**[Download the media workflow JSON](https://raw.githubusercontent.com/Prakashmaheshwaran/n8n-nodes-ffmpeg-wasm/main/examples/media-downloads.json)** ·
+**[Download the sample MP4](https://raw.githubusercontent.com/Prakashmaheshwaran/n8n-nodes-ffmpeg-wasm/main/examples/sample.mp4)**
+
+## Install on a fresh self-hosted n8n
+
+Use the official `docker.n8n.io/n8nio/n8n:3.5.4` image
+([stable release](https://github.com/n8n-io/n8n/releases/tag/n8n%403.5.4)).
+This package is unverified. n8n 3 disables unverified community packages by default.
+Set `N8N_UNVERIFIED_PACKAGES_ENABLED=true` only on a self-hosted instance where you trust the packages you install.
+No n8n Cloud installation, custom image, credentials, or system FFmpeg installation is required or used here.
+
+Start with an unused Docker volume and a free local port:
 
 ```bash
-cd ~/.n8n/custom
-npm install n8n-nodes-ffmpeg-wasm
+image=docker.n8n.io/n8nio/n8n:3.5.4
+docker volume create ffmpeg-demo-data
+docker run --rm -v ffmpeg-demo-data:/home/node/.n8n --entrypoint sh "$image" -ec '
+  mkdir -p /home/node/.n8n/nodes
+  cd /home/node/.n8n/nodes
+  npm init -y >/dev/null
+  npm install --omit=peer --ignore-scripts n8n-nodes-ffmpeg-wasm@1.4.2
+'
+docker run --name ffmpeg-demo -p 127.0.0.1:5678:5678 \
+  -v ffmpeg-demo-data:/home/node/.n8n \
+  -e N8N_UNVERIFIED_PACKAGES_ENABLED=true "$image"
 ```
 
-Restart n8n and the node will be available in the node panel.
+## Try it: upload one video, download three files
 
-> **Note:** This node requires n8n version 1.0 or higher.
+1. Open `http://localhost:5678` and complete the local owner setup.
+2. Create a workflow, choose **Import from File**, and select `media-downloads.json` linked above.
+3. Click **Execute workflow** to listen once on the test URL. From the sample MP4's directory:
+
+   ```bash
+   curl --fail-with-body -F 'video=@sample.mp4;type=video/mp4' \
+     http://localhost:5678/webhook-test/media-downloads -o media.zip
+   unzip -l media.zip
+   ```
+
+The multipart field must be named `video`. Use one short landscape MP4 with an audio track.
+The sample contains three seconds of generated test video and a 440 Hz tone.
+`media.zip` contains `thumbnail.jpg` (first frame, 160 pixels wide), `audio.mp3` (full audio),
+and `clip.mp4` (first two seconds, 160 pixels wide, H.264/AAC).
+Encoded size depends on the source. WASM holds media in memory; start with the sample,
+and keep uploads within your instance's request-size, memory and execution-time limits.
+Publishing the workflow changes the URL from `/webhook-test/` to `/webhook/`.
 
 ## Operations
 
@@ -114,21 +150,6 @@ The node reads from and writes to n8n binary properties. Common input sources:
 - **Google Drive** / **AWS S3** nodes
 
 Output can be passed to **Write Binary File**, uploaded to cloud storage, or processed by another node.
-
-## Docker Usage
-
-This node works in Docker without modifications:
-
-```yaml
-version: '3.8'
-services:
-  n8n:
-    image: n8nio/n8n:latest
-    volumes:
-      - ~/.n8n:/home/node/.n8n
-```
-
-No need to install FFmpeg in the container.
 
 ## Performance Considerations
 

@@ -1,10 +1,11 @@
 {
   "name": "n8n-nodes-ffmpeg-wasm",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "n8n community node for FFmpeg using ffmpeg.wasm - process audio and video files directly in your workflows",
   "keywords": [
     "n8n",
     "n8n-community-node",
+    "n8n-community-node-package",
     "n8n-node",
     "ffmpeg",
     "ffmpeg-wasm",
@@ -45,6 +46,7 @@
   },
   "files": [
     "dist",
+    "examples",
     "logo.png"
   ],
   "n8n": {
