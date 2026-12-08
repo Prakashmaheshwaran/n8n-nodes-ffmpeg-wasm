@@ -27,7 +27,10 @@ jobs:
         id: version-check
         if: github.event_name == 'push'
         run: |
-          PUBLISHED=$(npm view "$(jq -r .name package.json)" version)
+          if ! PUBLISHED=$(npm view "$(jq -r .name package.json)" version); then
+            echo "::error::Could not determine the published package version; refusing to publish."
+            exit 1
+          fi
           CURRENT=$(jq -r .version package.json)
           if [ -z "$PUBLISHED" ] || [ -z "$CURRENT" ] || [ "$CURRENT" = "null" ]; then
             echo "Could not determine published and current versions." >&2
