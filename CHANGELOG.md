@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-08
+
+- Isolate each FFmpeg runtime in a worker. Concurrent operations preserve the host's `fetch` and process listeners; timed-out workers are discarded.
+- Restore stream metadata and duration-based compression; use n8n binary storage, preserve item links and report missing sequence outputs.
+- Verified offline WAV → MP4 → PNG on Node 18/20 CI. Real n8n workflows were verified on Node 20.20.2 with n8n 1.120.4 and Node 24.23.0 with n8n 2.50.8.
+
 ## [1.2.9] - 2026-03-05
 
 ### Fixed
