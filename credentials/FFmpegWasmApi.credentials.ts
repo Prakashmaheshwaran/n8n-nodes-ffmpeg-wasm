@@ -11,9 +11,9 @@ export class FFmpegWasmApi implements ICredentialType {
       type: "string",
       default: "",
       placeholder:
-        "https://unpkg.com/@ffmpeg/core@0.11.0/dist/ffmpeg-core.js",
+        "/opt/ffmpeg/ffmpeg-core.js",
       description:
-        "Custom URL or local path to ffmpeg-core.js (optional - leave empty to use CDN default)",
+        "Local path to a trusted ffmpeg-core.js module (optional - leave empty to use the installed core)",
     },
   ];
 }

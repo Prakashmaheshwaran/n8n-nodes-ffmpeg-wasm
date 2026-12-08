@@ -6,7 +6,6 @@ export interface FFmpegInstance {
   run(...args: string[]): Promise<void>;
   FS(method: string, ...args: unknown[]): unknown;
   exit(): void;
-  isLoaded(): boolean;
 }
 
 export interface HandlerParams {

@@ -4,7 +4,7 @@ import type {
   INodeType,
   INodeTypeDescription,
 } from "n8n-workflow";
-import { createFFmpeg } from "@ffmpeg/ffmpeg";
+import { FFmpegRuntime, withTimeout } from "./runtime";
 import {
   getInputExtension,
   getMimeTypeFromExtension,
@@ -1124,40 +1124,8 @@ export class FFmpegWasm implements INodeType {
       {},
     ) as { enableLogging?: boolean };
 
-    // Use array-based logging to avoid O(n^2) string concatenation
-    const logLines: string[] = [];
-    const getLog = () => logLines.join("\n");
-    const resetLog = () => { logLines.length = 0; };
-
-    const ffmpeg = createFFmpeg({
-      log: firstOpts.enableLogging || false,
-      logger: ({ message }: { message: string }) => {
-        logLines.push(message);
-      },
-      ...(corePath ? { corePath } : {}),
-    });
-
+    let ffmpeg: FFmpegRuntime | undefined;
     try {
-      // Node.js 18+ has global fetch() which breaks Emscripten's WASM loading:
-      // it tries to fetch(filePath) instead of using fs.readFileSync().
-      // Temporarily remove fetch to force the Node.js file-loading path.
-      const globalAny = globalThis as Record<string, unknown>;
-      const savedFetch = globalAny.fetch;
-      try {
-        delete globalAny.fetch;
-        await ffmpeg.load();
-      } catch (loadError) {
-        const msg = loadError instanceof Error
-          ? loadError.message
-          : String(loadError);
-        throw new Error(
-          `Failed to initialize FFmpeg.wasm: ${msg}. ` +
-          `Ensure the n8n instance has sufficient memory (512MB+ recommended).`,
-        );
-      } finally {
-        globalAny.fetch = savedFetch;
-      }
-
       for (let i = 0; i < items.length; i++) {
         try {
           const binaryPropertyName = this.getNodeParameter(
@@ -1193,7 +1161,14 @@ export class FFmpegWasm implements INodeType {
             i,
             binaryPropertyName,
           );
-          ffmpeg.FS("writeFile", inputFilename, new Uint8Array(inputData));
+          if (!ffmpeg) {
+            ffmpeg = new FFmpegRuntime({
+              log: Boolean(firstOpts.enableLogging),
+              ...(corePath ? { corePath } : {}),
+            });
+            await ffmpeg.load();
+          }
+          await ffmpeg.FS("writeFile", inputFilename, inputData);
 
           const preset = additionalOptions.encodingPreset || "ultrafast";
 
@@ -1205,23 +1180,23 @@ export class FFmpegWasm implements INodeType {
             outputFilename,
             items,
             preset,
-            getLog,
-            resetLog,
+            getLog: ffmpeg.getLog,
+            resetLog: ffmpeg.resetLog,
           };
 
           // ── Metadata (special: no output file) ──
           if (operation === "metadata") {
             const result = await handleMetadata(handlerParams);
 
+            await ffmpeg.FS("unlink", inputFilename);
             returnData.push({
+              pairedItem: { item: i },
               json: {
                 ...items[i].json,
                 ffmpeg: { operation, ...result.metadata },
               },
             });
 
-            safeUnlink(ffmpeg, inputFilename);
-            for (const f of result.tempFiles) safeUnlink(ffmpeg, f);
             continue;
           }
 
@@ -1234,35 +1209,24 @@ export class FFmpegWasm implements INodeType {
           if (operation === "imageSequence") {
             const result = await handleImageSequence(handlerParams);
 
-            const seqTimeoutMs =
-              (additionalOptions.timeout || 300) * 1000;
-            resetLog();
-
-            let seqTimeoutId: ReturnType<typeof setTimeout>;
-            await Promise.race([
+            await withTimeout(
               ffmpeg.run(...result.command),
-              new Promise<never>((_, reject) => {
-                seqTimeoutId = setTimeout(
-                  () => reject(new Error(
-                    `FFmpeg timed out after ${additionalOptions.timeout || 300}s`,
-                  )),
-                  seqTimeoutMs,
-                );
-              }),
-            ]);
-            clearTimeout(seqTimeoutId!);
+              additionalOptions.timeout || 300,
+            );
 
-            const frameResults = readImageSequenceFrames(
+            const frameResults = await readImageSequenceFrames(
               ffmpeg,
               result.outputFormat,
               outputBinaryPropertyName,
               items[i].json,
               binaryData.fileName || "input",
+              this.helpers.prepareBinaryData.bind(this.helpers),
             );
-            returnData.push(...frameResults);
-
-            safeUnlink(ffmpeg, inputFilename);
-            for (const f of result.tempFiles) safeUnlink(ffmpeg, f);
+            await ffmpeg.FS("unlink", inputFilename);
+            for (const frame of frameResults) {
+              frame.pairedItem = { item: i };
+              returnData.push(frame);
+            }
             continue;
           }
 
@@ -1307,36 +1271,20 @@ export class FFmpegWasm implements INodeType {
             }
           }
 
-          // Run FFmpeg with timeout (and clear timer on success)
-          const timeoutMs =
-            (additionalOptions.timeout || 300) * 1000;
-          resetLog();
-
-          let timeoutId: ReturnType<typeof setTimeout>;
-          await Promise.race([
+          await withTimeout(
             ffmpeg.run(...commandResult.command),
-            new Promise<never>((_, reject) => {
-              timeoutId = setTimeout(
-                () =>
-                  reject(
-                    new Error(
-                      `FFmpeg timed out after ${additionalOptions.timeout || 300}s`,
-                    ),
-                  ),
-                timeoutMs,
-              );
-            }),
-          ]);
-          clearTimeout(timeoutId!);
+            additionalOptions.timeout || 300,
+          );
 
           const outputName = `${outputFilename}${commandResult.outputExt}`;
-          const outputData = ffmpeg.FS("readFile", outputName) as Uint8Array;
+          const outputData = await ffmpeg.FS("readFile", outputName) as Uint8Array;
 
           const outputMimeType = getMimeTypeFromExtension(
             commandResult.outputExt.replace(".", ""),
           );
 
           const outputItem: INodeExecutionData = {
+            pairedItem: { item: i },
             json: {
               ...items[i].json,
               ffmpeg: {
@@ -1347,23 +1295,29 @@ export class FFmpegWasm implements INodeType {
               },
             },
             binary: {
-              [outputBinaryPropertyName]: {
-                data: Buffer.from(outputData).toString("base64"),
-                fileName: outputName,
-                mimeType: outputMimeType,
-              },
+              [outputBinaryPropertyName]: await this.helpers.prepareBinaryData(
+                Buffer.from(outputData), outputName, outputMimeType,
+              ),
             },
           };
 
-          returnData.push(outputItem);
-
           // Clean up all files written to WASM filesystem
-          safeUnlink(ffmpeg, inputFilename);
-          safeUnlink(ffmpeg, outputName);
-          for (const f of commandResult.tempFiles) safeUnlink(ffmpeg, f);
+          for (const file of [inputFilename, outputName, ...commandResult.tempFiles]) {
+            await ffmpeg.FS("unlink", file);
+          }
+          // Custom commands may also have created files outside the declared output.
+          if (operation === "custom") {
+            await ffmpeg.exit();
+            ffmpeg = undefined;
+          }
+          returnData.push(outputItem);
         } catch (error) {
+          // Discard partial files and stop any outstanding command before continuing.
+          await ffmpeg?.exit();
+          ffmpeg = undefined;
           if (this.continueOnFail()) {
             returnData.push({
+              pairedItem: { item: i },
               json: {
                 ...items[i].json,
                 error:
@@ -1379,22 +1333,11 @@ export class FFmpegWasm implements INodeType {
         }
       }
     } finally {
-      if (ffmpeg.isLoaded()) {
-        try { ffmpeg.exit(); } catch {}
-      }
+      await ffmpeg?.exit();
     }
 
     return [returnData];
   }
-}
-
-function safeUnlink(
-  ffmpeg: { FS(method: string, ...args: unknown[]): unknown },
-  filename: string,
-): void {
-  try {
-    ffmpeg.FS("unlink", filename);
-  } catch {}
 }
 
 const OPERATION_HANDLERS: Record<

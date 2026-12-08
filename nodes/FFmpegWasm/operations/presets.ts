@@ -1,4 +1,5 @@
-import { normalizeExtension, parseMetadataFromLogs, SOCIAL_MEDIA_PRESETS } from "../helpers";
+import { normalizeExtension, SOCIAL_MEDIA_PRESETS } from "../helpers";
+import { handleMetadata } from "./metadata";
 import type { HandlerParams, CommandResult } from "../types";
 
 export async function handleSocialMedia(
@@ -51,16 +52,7 @@ export async function handleCompressToSize(
   const outputName = `${p.outputFilename}${outputExt}`;
 
   // Run metadata probe
-  p.resetLog();
-  try {
-    await Promise.race([
-      p.ffmpeg.run("-i", p.inputFilename, "-hide_banner"),
-      new Promise<void>((resolve) => setTimeout(resolve, 10000)),
-    ]);
-  } catch {
-    // Expected: ffmpeg exits with error when no output is specified
-  }
-  const meta = parseMetadataFromLogs(p.getLog());
+  const { metadata: meta } = await handleMetadata(p);
   const durationSec = meta.durationSeconds || 60;
 
   const audioBitrateKbps = parseInt(compressAudioBitrate) || 128;

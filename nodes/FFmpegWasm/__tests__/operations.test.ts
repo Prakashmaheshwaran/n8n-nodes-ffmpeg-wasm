@@ -43,6 +43,7 @@ function createMockFFmpeg(): FFmpegInstance {
     load: jest.fn().mockResolvedValue(undefined),
     run: jest.fn().mockResolvedValue(undefined),
     FS: jest.fn((method: string, ...args: unknown[]) => {
+      if (method === "readdir") return Array.from(files.keys());
       if (method === "writeFile") {
         files.set(args[0] as string, args[1] as Uint8Array);
       } else if (method === "readFile") {
@@ -55,7 +56,6 @@ function createMockFFmpeg(): FFmpegInstance {
       return undefined;
     }),
     exit: jest.fn(),
-    isLoaded: jest.fn().mockReturnValue(true),
   };
 }
 
@@ -1072,19 +1072,20 @@ describe("handleImageSequence", () => {
 });
 
 describe("readImageSequenceFrames", () => {
-  it("reads frames until file not found", () => {
+  it("reads frames until file not found", async () => {
     const ffmpeg = createMockFFmpeg();
     // Write 3 frames
     ffmpeg.FS("writeFile", "frame_0001.jpg", new Uint8Array([1, 2, 3]));
     ffmpeg.FS("writeFile", "frame_0002.jpg", new Uint8Array([4, 5, 6]));
     ffmpeg.FS("writeFile", "frame_0003.jpg", new Uint8Array([7, 8, 9]));
 
-    const results = readImageSequenceFrames(
+    const results = await readImageSequenceFrames(
       ffmpeg,
       "jpg",
       "data",
       { someKey: "value" },
       "input.mp4",
+      async (_data, fileName, mimeType) => ({ data: "stored", fileName, mimeType: mimeType! }),
     );
 
     expect(results.length).toBe(3);
@@ -1098,16 +1099,16 @@ describe("readImageSequenceFrames", () => {
     expect(results[2].binary!.data.mimeType).toBe("image/jpeg");
   });
 
-  it("returns empty array when no frames", () => {
+  it("reports missing output when no frames were generated", async () => {
     const ffmpeg = createMockFFmpeg();
-    const results = readImageSequenceFrames(
+    await expect(readImageSequenceFrames(
       ffmpeg,
       "png",
       "data",
       {},
       "input.mp4",
-    );
-    expect(results).toEqual([]);
+      jest.fn(),
+    )).rejects.toThrow();
   });
 });
 
@@ -1192,7 +1193,7 @@ describe("handleCompressToSize", () => {
     expect(result.command).toContain("+faststart");
 
     // Verify probe was called
-    expect(ffmpeg.run).toHaveBeenCalledWith("-i", p.inputFilename, "-hide_banner");
+    expect(ffmpeg.run).toHaveBeenCalledWith("-hide_banner", "-i", p.inputFilename, "-t", "0", "-f", "null", "-");
   });
 
   it("uses fallback duration when metadata parsing fails", async () => {

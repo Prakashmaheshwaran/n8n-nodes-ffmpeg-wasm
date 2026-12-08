@@ -40,6 +40,9 @@ jobs:
       env:
         CI: true
 
+    - name: Run offline audio/video execution test
+      run: node test/runtime.cjs
+
   publish-npm:
     needs: test
     runs-on: ubuntu-latest
