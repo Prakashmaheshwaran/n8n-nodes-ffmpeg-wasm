@@ -36,6 +36,9 @@ describe("colorToAssFormat", () => {
 });
 
 describe("buildAtempoFilter", () => {
+  it.each([0, -1, Infinity, NaN])("rejects invalid speed %s", (speed) => {
+    expect(() => buildAtempoFilter(speed)).toThrow("positive finite");
+  });
   it("returns identity for speed 1", () => {
     expect(buildAtempoFilter(1)).toBe("atempo=1");
   });
@@ -115,6 +118,10 @@ describe("getInputExtension", () => {
 });
 
 describe("normalizeExtension", () => {
+  it("rejects path components in output formats and falls back for input metadata", () => {
+    expect(() => normalizeExtension("media/file")).toThrow("extension");
+    expect(getInputExtension({ fileExtension: "bad/name", mimeType: "video/mp4" })).toBe(".mp4");
+  });
   it("adds dot if missing", () => {
     expect(normalizeExtension("mp4")).toBe(".mp4");
   });

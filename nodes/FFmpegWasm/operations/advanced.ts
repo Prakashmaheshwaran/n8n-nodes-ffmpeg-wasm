@@ -42,7 +42,7 @@ export async function handleOverlay(
     overlayBinaryProperty,
   );
   const overlayFilename = `overlay_${p.i}_${Date.now()}${overlayExt}`;
-  p.ffmpeg.FS("writeFile", overlayFilename, new Uint8Array(overlayData));
+  await p.ffmpeg.FS("writeFile", overlayFilename, overlayData);
 
   const outputExt = normalizeExtension(overlayOutputFormat);
   const outputName = `${p.outputFilename}${outputExt}`;
@@ -129,8 +129,8 @@ export async function handleSubtitle(
     p.i,
     subtitleBinaryProperty,
   );
-  const subtitleFilename = `subtitle_${p.i}_${Date.now()}.${subtitleFormat}`;
-  p.ffmpeg.FS(
+  const subtitleFilename = `subtitle_${p.i}_${Date.now()}${normalizeExtension(subtitleFormat)}`;
+  await p.ffmpeg.FS(
     "writeFile",
     subtitleFilename,
     new Uint8Array(subtitleData),
@@ -187,7 +187,7 @@ export async function handleGif(
   const gifDither = p.ctx.getNodeParameter("gifDither", p.i) as string;
   const gifLoop = p.ctx.getNodeParameter("gifLoop", p.i) as boolean;
 
-  const outputExt = `.${gifOutputFormat}`;
+  const outputExt = normalizeExtension(gifOutputFormat);
   const outputName = `${p.outputFilename}${outputExt}`;
 
   const wStr = gifWidth > 0 ? gifWidth.toString() : "-1";
@@ -250,7 +250,7 @@ export async function handleImageSequence(
     p.i,
   ) as number;
 
-  const outputPattern = `frame_%04d.${sequenceOutputFormat}`;
+  const outputPattern = `frame_%04d${normalizeExtension(sequenceOutputFormat)}`;
 
   const wStr = sequenceWidth > 0 ? sequenceWidth.toString() : "-1";
   const hStr = sequenceHeight > 0 ? sequenceHeight.toString() : "-1";
@@ -280,48 +280,42 @@ export async function handleImageSequence(
   };
 }
 
-export function readImageSequenceFrames(
+export async function readImageSequenceFrames(
   ffmpeg: HandlerParams["ffmpeg"],
   outputFormat: string,
   outputBinaryPropertyName: string,
   itemJson: Record<string, unknown>,
   binaryFileName: string,
-): import("n8n-workflow").INodeExecutionData[] {
+  prepare: HandlerParams["ctx"]["helpers"]["prepareBinaryData"],
+): Promise<import("n8n-workflow").INodeExecutionData[]> {
   const mimeType = getMimeTypeFromExtension(outputFormat);
   const results: import("n8n-workflow").INodeExecutionData[] = [];
   let frameIndex = 1;
+  const filenames = new Set(await ffmpeg.FS("readdir", ".") as string[]);
 
   while (true) {
     const frameName = `frame_${String(frameIndex).padStart(4, "0")}.${outputFormat}`;
-    try {
-      const frameData = ffmpeg.FS("readFile", frameName) as Uint8Array;
-      results.push({
-        json: {
-          ...itemJson,
-          ffmpeg: {
-            operation: "imageSequence",
-            inputFilename: binaryFileName,
-            outputFilename: frameName,
-            frameIndex,
-            size: frameData.length,
-          },
+    if (!filenames.has(frameName)) break;
+    const frameData = await ffmpeg.FS("readFile", frameName) as Uint8Array;
+    results.push({
+      json: {
+        ...itemJson,
+        ffmpeg: {
+          operation: "imageSequence",
+          inputFilename: binaryFileName,
+          outputFilename: frameName,
+          frameIndex,
+          size: frameData.length,
         },
-        binary: {
-          [outputBinaryPropertyName]: {
-            data: Buffer.from(frameData).toString("base64"),
-            fileName: frameName,
-            mimeType,
-          },
-        },
-      });
-      try {
-        ffmpeg.FS("unlink", frameName);
-      } catch {}
-      frameIndex++;
-    } catch {
-      break;
-    }
+      },
+      binary: {
+        [outputBinaryPropertyName]: await prepare(Buffer.from(frameData), frameName, mimeType),
+      },
+    });
+    await ffmpeg.FS("unlink", frameName);
+    frameIndex++;
   }
 
+  if (!results.length) throw new Error("FFmpeg produced no image sequence frames");
   return results;
 }

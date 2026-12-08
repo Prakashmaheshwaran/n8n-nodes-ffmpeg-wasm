@@ -39,14 +39,14 @@ export async function handleMerge(
     const propBinary = p.items[p.i].binary?.[binaryProps[j]];
     const ext = propBinary ? getInputExtension(propBinary) : ".mp4";
     const inputName = `input_${p.i}_${j}_${Date.now()}${ext}`;
-    p.ffmpeg.FS("writeFile", inputName, new Uint8Array(buffers[j]));
+    await p.ffmpeg.FS("writeFile", inputName, buffers[j]);
     inputFiles.push(inputName);
     tempFiles.push(inputName);
   }
 
   const concatList = inputFiles.map((f) => `file '${f}'`).join("\n");
   const listFilename = `list_${p.i}_${Date.now()}.txt`;
-  p.ffmpeg.FS(
+  await p.ffmpeg.FS(
     "writeFile",
     listFilename,
     new TextEncoder().encode(concatList),

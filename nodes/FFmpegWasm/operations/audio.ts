@@ -6,7 +6,7 @@ export async function handleExtractAudio(
 ): Promise<CommandResult> {
   const audioFormat = p.ctx.getNodeParameter("audioFormat", p.i) as string;
   const audioQuality = p.ctx.getNodeParameter("audioQuality", p.i) as string;
-  const outputExt = `.${audioFormat}`;
+  const outputExt = normalizeExtension(audioFormat);
   const outputName = `${p.outputFilename}${outputExt}`;
 
   const command = [
@@ -53,7 +53,7 @@ export async function handleAudioMix(
     const propBinary = p.items[p.i].binary?.[binaryProps[j]];
     const ext = propBinary ? getInputExtension(propBinary) : ".wav";
     const inputName = `audio_input_${p.i}_${j}_${Date.now()}${ext}`;
-    p.ffmpeg.FS("writeFile", inputName, new Uint8Array(buffers[j]));
+    await p.ffmpeg.FS("writeFile", inputName, buffers[j]);
     inputFiles.push(inputName);
     tempFiles.push(inputName);
   }

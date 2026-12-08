@@ -47,13 +47,13 @@ export function getInputExtension(binaryData: {
   mimeType?: string;
   fileExtension?: string;
 }): string {
-  if (binaryData.fileExtension) {
+  if (binaryData.fileExtension && /^\.?[a-z0-9]+$/i.test(binaryData.fileExtension)) {
     const ext = binaryData.fileExtension;
     return ext.startsWith(".") ? ext : `.${ext}`;
   }
   if (binaryData.fileName) {
     const lastDot = binaryData.fileName.lastIndexOf(".");
-    if (lastDot !== -1) {
+    if (lastDot !== -1 && /^\.[a-z0-9]+$/i.test(binaryData.fileName.substring(lastDot))) {
       return binaryData.fileName.substring(lastDot);
     }
   }
@@ -65,6 +65,7 @@ export function getInputExtension(binaryData: {
 
 export function normalizeExtension(ext: string): string {
   if (!ext) return "";
+  if (!/^\.?[a-z0-9]+$/i.test(ext)) throw new Error("Invalid media file extension");
   return ext.startsWith(".") ? ext : `.${ext}`;
 }
 
@@ -112,6 +113,9 @@ export function colorToAssFormat(color: string): string {
  * E.g. 4x -> "atempo=2,atempo=2", 0.25x -> "atempo=0.5,atempo=0.5"
  */
 export function buildAtempoFilter(speed: number): string {
+  if (!Number.isFinite(speed) || speed <= 0) {
+    throw new Error("Speed must be a positive finite number");
+  }
   if (speed === 1) return "atempo=1";
 
   const filters: string[] = [];

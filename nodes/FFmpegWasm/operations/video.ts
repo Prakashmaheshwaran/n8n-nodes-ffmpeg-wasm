@@ -117,7 +117,10 @@ export async function handleSpeed(
     p.i,
   ) as string;
 
-  const speed = parseFloat(speedValue);
+  const speed = Number(speedValue);
+  if (!Number.isFinite(speed) || speed <= 0) {
+    throw new Error("Speed must be a positive finite number");
+  }
   const outputExt = normalizeExtension(speedOutputFormat);
   const outputName = `${p.outputFilename}${outputExt}`;
   const videoFilter = `setpts=${1 / speed}*PTS`;
